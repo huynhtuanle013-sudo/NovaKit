@@ -5,51 +5,183 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import com.nstudio.mtoolkit.databinding.ActivityToolDetailBinding
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.util.concurrent.Executors
 
-class ToolDetailActivity : AppCompatActivity() {
+class ToolDetailActivity : ComponentActivity() {
 
-    private lateinit var binding: ActivityToolDetailBinding
     private val executor = Executors.newSingleThreadExecutor()
-    private var toolId: String = ""
+    private var activeUidState by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityToolDetailBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
-        toolId = intent.getStringExtra(EXTRA_ID) ?: ""
+        val toolId = intent.getStringExtra(EXTRA_ID) ?: ""
         val title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         val description = intent.getStringExtra(EXTRA_DESCRIPTION) ?: ""
+        refreshUid()
 
-        binding.detailTitle.text = title
-        binding.detailDescription.text = description
-        binding.shieldSwitch.visibility = if (toolId == "avatar_guard") View.VISIBLE else View.GONE
+        setContent {
+            NovaKitTheme {
+                var enableShield by remember { mutableStateOf(true) }
+                var isRunning by remember { mutableStateOf(false) }
+                var outputLog by remember { mutableStateOf("Sẵn sàng.") }
 
-        binding.loginButton.setOnClickListener {
-            startActivity(Intent(this, WebViewActivity::class.java))
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0B0E14))
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8FAFC)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = description,
+                        fontSize = 14.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF141926))
+                            .border(1.dp, Color(0xFF262E42), RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = if (activeUidState != null) "Đã kết nối • UID: $activeUidState" else "Chưa đăng nhập",
+                            color = Color(0xFFF8FAFC),
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    if (toolId == "avatar_guard") {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Bật khiên bảo vệ Avatar",
+                                color = Color(0xFFF8FAFC),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = enableShield, onCheckedChange = { enableShield = it })
+                        }
+                    }
+
+                    if (isRunning) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { startActivity(Intent(this@ToolDetailActivity, WebViewActivity::class.java)) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Đăng nhập")
+                        }
+                        Button(
+                            onClick = {
+                                val cookie = getSavedCookie()
+                                if (cookie.isNullOrEmpty()) {
+                                    outputLog = "Vui lòng bấm 'Đăng nhập' trước khi thực thi."
+                                } else {
+                                    isRunning = true
+                                    outputLog = "Đang xử lý $toolId..."
+                                    executor.execute {
+                                        val res = ToolExecutor.run(applicationContext, toolId, cookie, enableShield)
+                                            .fold(onSuccess = { it }, onFailure = { "[$toolId] Lỗi: ${it.message}" })
+                                        runOnUiThread {
+                                            isRunning = false
+                                            outputLog = res
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isRunning,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Thực thi")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF141926))
+                            .border(1.dp, Color(0xFF262E42), RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = outputLog,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            color = Color(0xFFCBD5E1)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { finish() }) {
+                            Text("Quay lại", color = Color(0xFF38BDF8))
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("mtoolkit_log", outputLog))
+                            Toast.makeText(this@ToolDetailActivity, "Đã copy log", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text("Copy Log", color = Color(0xFF94A3B8))
+                        }
+                    }
+                }
+            }
         }
-
-        binding.runButton.setOnClickListener {
-            executeTool()
-        }
-
-        binding.backButton.setOnClickListener { finish() }
-        binding.copyLogButton.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("mtoolkit_log", binding.outputLog.text))
-            Toast.makeText(this, "Đã copy log", Toast.LENGTH_SHORT).show()
-        }
-        updateCookieStatus()
     }
 
     override fun onResume() {
         super.onResume()
-        updateCookieStatus()
+        refreshUid()
     }
 
     private fun getSavedCookie(): String? {
@@ -57,40 +189,8 @@ class ToolDetailActivity : AppCompatActivity() {
             .getString(WebViewActivity.KEY_COOKIE, null)
     }
 
-    private fun updateCookieStatus() {
-        val cookie = getSavedCookie()
-        val uid = cookie?.let { FbApiClient.extractUserId(it) }
-        binding.cookieStatus.text = if (uid.isNullOrEmpty()) {
-            "Trạng thái: Chưa đăng nhập"
-        } else {
-            "Trạng thái: Đã kết nối (UID: $uid)"
-        }
-    }
-
-    private fun executeTool() {
-        val cookie = getSavedCookie()
-        if (cookie.isNullOrEmpty()) {
-            binding.outputLog.text = "Vui lòng bấm 'Đăng nhập' trước khi thực thi."
-            return
-        }
-
-        binding.runButton.isEnabled = false
-        binding.progressBar.visibility = View.VISIBLE
-        binding.outputLog.text = "Đang lấy token phiên làm việc cho $toolId..."
-
-        val enableShield = binding.shieldSwitch.isChecked
-        executor.execute {
-            val message = ToolExecutor.run(applicationContext, toolId, cookie, enableShield).fold(
-                onSuccess = { it },
-                onFailure = { err -> "[$toolId] Lỗi: ${err.message}" }
-            )
-
-            runOnUiThread {
-                binding.runButton.isEnabled = true
-                binding.progressBar.visibility = View.GONE
-                binding.outputLog.text = message
-            }
-        }
+    private fun refreshUid() {
+        activeUidState = getSavedCookie()?.let { FbApiClient.extractUserId(it) }
     }
 
     override fun onDestroy() {

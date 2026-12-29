@@ -7,59 +7,168 @@ import android.content.Intent
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.nstudio.mtoolkit.databinding.ActivityAccountsBinding
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.util.concurrent.Executors
 
-class AccountsActivity : AppCompatActivity() {
+class AccountsActivity : ComponentActivity() {
 
-    private lateinit var binding: ActivityAccountsBinding
-    private lateinit var adapter: AccountAdapter
     private val executor = Executors.newSingleThreadExecutor()
-    private val liveMap = mutableMapOf<String, String>()
+    private var accountsState by mutableStateOf<List<FbAccount>>(emptyList())
+    private var activeUidState by mutableStateOf<String?>(null)
+    private var liveMapState by mutableStateOf<Map<String, String>>(emptyMap())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityAccountsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        refreshAccounts()
 
-        adapter = AccountAdapter(
-            items = emptyList(),
-            activeUid = null,
-            liveMap = liveMap,
-            onSelect = { acc ->
-                AccountManager.setActiveCookie(this, acc.cookie)
-                Toast.makeText(this, "Đã chọn ${acc.label}", Toast.LENGTH_SHORT).show()
-                renderAccounts()
-            },
-            onDelete = { acc ->
-                AccountManager.removeAccount(this, acc.uid)
-                liveMap.remove(acc.uid)
-                renderAccounts()
+        setContent {
+            NovaKitTheme {
+                var isChecking by remember { mutableStateOf(false) }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0B0E14))
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = "Quản lý tài khoản",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8FAFC)
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Button(
+                        onClick = { startActivity(Intent(this@AccountsActivity, WebViewActivity::class.java)) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Thêm tài khoản (WebView)")
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { copyActiveCookie() },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Copy Cookie", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (accountsState.isEmpty()) return@OutlinedButton
+                                isChecking = true
+                                executor.execute {
+                                    val result = accountsState.associate { acc ->
+                                        acc.uid to if (FbApiClient.checkLive(acc.cookie)) "LIVE" else "DIE"
+                                    }
+                                    runOnUiThread {
+                                        liveMapState = result
+                                        isChecking = false
+                                    }
+                                }
+                            },
+                            enabled = !isChecking,
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Check Live", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                CookieManager.getInstance().removeAllCookies(null)
+                                CookieManager.getInstance().flush()
+                                getSharedPreferences(WebViewActivity.PREFS_NAME, MODE_PRIVATE)
+                                    .edit().remove(WebViewActivity.KEY_COOKIE).apply()
+                                Toast.makeText(this@AccountsActivity, "Đã xóa cookie & cache", Toast.LENGTH_SHORT).show()
+                                refreshAccounts()
+                            },
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Xóa Cache", fontSize = 12.sp, color = Color(0xFFF59E0B))
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(accountsState, key = { it.uid }) { acc ->
+                            val isActive = acc.uid == activeUidState
+                            val live = liveMapState[acc.uid]?.let { " • $it" } ?: ""
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF141926))
+                                    .border(
+                                        1.dp,
+                                        if (isActive) Color(0xFF6366F1) else Color(0xFF232B3E),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        AccountManager.setActiveCookie(this@AccountsActivity, acc.cookie)
+                                        refreshAccounts()
+                                    }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${acc.label} (${acc.uid})",
+                                        color = Color(0xFFF8FAFC),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = (if (isActive) "ĐANG DÙNG" else "Chạm để chọn") + live,
+                                        color = if (isActive) Color(0xFF10B981) else Color(0xFF94A3B8),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    AccountManager.removeAccount(this@AccountsActivity, acc.uid)
+                                    refreshAccounts()
+                                }) {
+                                    Text("Xóa", color = Color(0xFFF59E0B))
+                                }
+                            }
+                        }
+                    }
+
+                    TextButton(onClick = { finish() }) {
+                        Text("Quay lại", color = Color(0xFF38BDF8))
+                    }
+                }
             }
-        )
-
-        binding.accountsRecyclerView.layoutManager = LinearLayoutManager(this)
-        binding.accountsRecyclerView.adapter = adapter
-
-        binding.addAccountButton.setOnClickListener {
-            startActivity(Intent(this, WebViewActivity::class.java))
         }
-        binding.copyCookieButton.setOnClickListener { copyActiveCookie() }
-        binding.checkLiveButton.setOnClickListener { checkAllLive() }
-        binding.clearSessionButton.setOnClickListener {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            getSharedPreferences(WebViewActivity.PREFS_NAME, MODE_PRIVATE)
-                .edit()
-                .remove(WebViewActivity.KEY_COOKIE)
-                .apply()
-            Toast.makeText(this, "Đã xóa cookie & cache phiên", Toast.LENGTH_SHORT).show()
-            renderAccounts()
-        }
-        binding.backButton.setOnClickListener { finish() }
-        renderAccounts()
     }
 
     override fun onResume() {
@@ -69,7 +178,7 @@ class AccountsActivity : AppCompatActivity() {
         if (!active.isNullOrEmpty()) {
             AccountManager.saveAccount(this, active)
         }
-        renderAccounts()
+        refreshAccounts()
     }
 
     private fun copyActiveCookie() {
@@ -84,28 +193,11 @@ class AccountsActivity : AppCompatActivity() {
         Toast.makeText(this, "Đã copy cookie vào bộ nhớ tạm", Toast.LENGTH_SHORT).show()
     }
 
-    private fun checkAllLive() {
-        val accounts = AccountManager.getAccounts(this)
-        if (accounts.isEmpty()) return
-        binding.checkLiveButton.isEnabled = false
-
-        executor.execute {
-            accounts.forEach { acc ->
-                liveMap[acc.uid] = if (FbApiClient.checkLive(acc.cookie)) "LIVE" else "DIE"
-            }
-            runOnUiThread {
-                binding.checkLiveButton.isEnabled = true
-                renderAccounts()
-            }
-        }
-    }
-
-    private fun renderAccounts() {
-        val accounts = AccountManager.getAccounts(this)
+    private fun refreshAccounts() {
+        accountsState = AccountManager.getAccounts(this)
         val activeCookie = getSharedPreferences(WebViewActivity.PREFS_NAME, MODE_PRIVATE)
             .getString(WebViewActivity.KEY_COOKIE, null)
-        val activeUid = activeCookie?.let { FbApiClient.extractUserId(it) }
-        adapter.update(accounts, activeUid, liveMap)
+        activeUidState = activeCookie?.let { FbApiClient.extractUserId(it) }
     }
 
     override fun onDestroy() {
