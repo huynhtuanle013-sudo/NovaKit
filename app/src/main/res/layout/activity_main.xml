@@ -88,6 +88,7 @@
             android:id="@+id/categoryChipGroup"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            app:chipSpacingHorizontal="6dp"
             app:selectionRequired="true"
             app:singleSelection="true">
 
@@ -118,7 +119,7 @@
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tự động hóa" />
+                android:text="Tự động" />
         </com.google.android.material.chip.ChipGroup>
     </HorizontalScrollView>
 

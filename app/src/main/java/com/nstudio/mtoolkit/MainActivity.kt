@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
             selectedCategory = when (checkedIds.firstOrNull()) {
                 R.id.chipAccount -> "Tài khoản"
                 R.id.chipScan -> "Quét & Tải"
-                R.id.chipAuto -> "Tự động hóa"
+                R.id.chipAuto -> "Tự động"
                 else -> "Tất cả"
             }
             applyFilter()
